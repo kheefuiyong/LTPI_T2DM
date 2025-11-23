@@ -1,0 +1,127 @@
+# Load CSVs and Check Data
+
+import pandas as pd
+
+patients     = pd.read_csv("/content/drive/MyDrive/Colab Notebooks/LTPI/patients.csv")
+conditions   = pd.read_csv("/content/drive/MyDrive/Colab Notebooks/LTPI/conditions.csv")
+observations = pd.read_csv("/content/drive/MyDrive/Colab Notebooks/LTPI/observations.csv")
+
+
+patients.head()
+
+conditions.head()
+
+observations.head()
+
+# New Section
+
+conditions[conditions['DESCRIPTION'].str.contains("diabetes", case=False)].sample(10)
+
+conditions[conditions['DESCRIPTION'].str.contains("type 2", case=False)].DESCRIPTION.unique()
+
+t2dm_mask = (
+    conditions['DESCRIPTION'].str.contains("diabetes", case=False, na=False) &
+    conditions['DESCRIPTION'].str.contains("type 2", case=False, na=False)
+)
+
+t2dm_patients = (
+    conditions.loc[t2dm_mask, 'PATIENT']
+    .drop_duplicates()
+    .to_frame(name='Id')
+)
+
+t2dm_patients['T2DM'] = 1
+
+
+# Sanity Checks
+
+# all rows mentioning "type 2"
+type2_any = conditions['DESCRIPTION'].str.contains("type 2", case=False, na=False)
+
+# rows with "type 2" but mask == False  → these would be potential misses
+missed_rows = conditions[type2_any & ~t2dm_mask]
+
+missed_rows[['CODE', 'DESCRIPTION']].drop_duplicates()
+len(missed_rows)
+
+conditions.loc[t2dm_mask, 'DESCRIPTION'].drop_duplicates().sort_values()
+
+# patients according to your mask
+t2dm_ids = set(
+    conditions.loc[t2dm_mask, 'PATIENT'].unique()
+)
+
+# all patients that ever had "type 2" in any description (broader superset)
+type2_pat_ids = set(
+    conditions.loc[
+        conditions['DESCRIPTION'].str.contains("type 2", case=False, na=False),
+        'PATIENT'
+    ].unique()
+)
+
+# any patient with a "type 2" code that you did NOT label as T2DM?
+type2_pat_ids - t2dm_ids
+
+
+t2dm_patients = (
+    conditions.loc[t2dm_mask, 'PATIENT']
+    .drop_duplicates()
+    .to_frame(name='Id')
+)
+t2dm_patients['T2DM'] = 1
+
+patients.merge(t2dm_patients, how='left', on='Id')['T2DM'].fillna(0).value_counts(normalize=True)
+
+
+# @title
+t2dm_patients.value_counts()
+
+# Records: total=11,461, alive=10,000, dead=1461
+patients
+
+# New Section
+
+df_with_t2dm = patients.merge(t2dm_patients, on='Id', how='left')
+df_with_t2dm['T2DM'] = df_with_t2dm['T2DM'].fillna(0).astype(int)
+
+# Comorbidities
+
+df_with_t2dm
+
+def flag_comorbidity(conditions, pattern):
+    mask = conditions['DESCRIPTION'].str.contains(pattern, case=False, na=False)
+    ids = conditions.loc[mask, 'PATIENT'].drop_duplicates()
+    return ids
+
+htn_ids        = flag_comorbidity(conditions, "hypertension")
+ckd_ids        = flag_comorbidity(conditions, "chronic kidney disease")
+cad_ids        = flag_comorbidity(conditions, "myocardial infarction|ischemic heart disease|coronary artery")
+hf_ids         = flag_comorbidity(conditions, "heart failure")
+obese_ids      = flag_comorbidity(conditions, "obesity")
+lipid_ids      = flag_comorbidity(conditions, "hyperlipid|dyslipid")
+af_ids         = flag_comorbidity(conditions, "atrial fibrillation")
+depression_ids = flag_comorbidity(conditions, "depression")
+asthma_ids     = flag_comorbidity(conditions, "asthma")
+stroke_ids     = flag_comorbidity(conditions, "stroke")
+
+conditions[conditions['DESCRIPTION'].str.contains("myocardial infarction|ischemic heart disease|coronary artery", case=False)].DESCRIPTION.unique()
+
+conditions[conditions['DESCRIPTION'].str.contains("hyperlipid|dyslipid", case=False)].DESCRIPTION.unique()
+
+conditions[conditions['DESCRIPTION'].str.contains("dyslipid", case=False)].DESCRIPTION.unique()
+
+df_comorbs = df_with_t2dm.copy()
+
+df_comorbs['HTN']        = df_comorbs['Id'].isin(htn_ids).astype(int)
+df_comorbs['CKD']        = df_comorbs['Id'].isin(ckd_ids).astype(int)
+df_comorbs['CAD']        = df_comorbs['Id'].isin(cad_ids).astype(int)
+df_comorbs['HF']         = df_comorbs['Id'].isin(hf_ids).astype(int)
+df_comorbs['OBESE']      = df_comorbs['Id'].isin(obese_ids).astype(int)
+df_comorbs['LIPID']      = df_comorbs['Id'].isin(lipid_ids).astype(int)
+df_comorbs['AF']         = df_comorbs['Id'].isin(af_ids).astype(int)
+df_comorbs['DEPRESSION'] = df_comorbs['Id'].isin(depression_ids).astype(int)
+df_comorbs['ASTHMA']     = df_comorbs['Id'].isin(asthma_ids).astype(int)
+df_comorbs['STROKE']     = df_comorbs['Id'].isin(stroke_ids).astype(int)
+
+df_comorbs[['T2DM','HTN','CKD','CAD','HF','OBESE']]
+
